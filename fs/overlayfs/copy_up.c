@@ -316,7 +316,8 @@ static int ovl_set_origin(struct dentry *dentry, struct dentry *lower,
 				 fh, fh ? fh->len : 0, 0);
 	kfree(fh);
 
-	return err;
+	/* Ignore -EPERM from setting "user.*" on symlink/special */
+	return err == -EPERM ? 0 : err;
 }
 
 struct ovl_copy_up_ctx {
