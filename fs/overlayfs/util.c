@@ -67,6 +67,9 @@ struct super_block *ovl_same_sb(struct super_block *sb)
 
 bool ovl_can_decode_fh(struct super_block *sb)
 {
+	if (!capable(CAP_DAC_READ_SEARCH))
+		return false;
+
 	return (sb->s_export_op && sb->s_export_op->fh_to_dentry &&
 		!uuid_is_null(&sb->s_uuid));
 }

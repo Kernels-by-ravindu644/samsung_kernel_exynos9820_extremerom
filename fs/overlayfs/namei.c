@@ -160,6 +160,9 @@ static struct dentry *ovl_get_origin(struct dentry *dentry,
 	if (IS_ERR_OR_NULL(fh))
 		return (struct dentry *)fh;
 
+	if (!capable(CAP_DAC_READ_SEARCH))
+		goto out;
+
 	/*
 	 * Make sure that the stored uuid matches the uuid of the lower
 	 * layer where file handle will be decoded.
