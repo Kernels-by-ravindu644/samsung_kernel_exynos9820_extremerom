@@ -1231,7 +1231,7 @@ static int __mfc_handle_seq_enc(struct mfc_ctx *ctx)
 	struct mfc_dev *dev = ctx->dev;
 	struct mfc_enc *enc = ctx->enc_priv;
 	struct mfc_enc_params *p = &enc->params;
-	struct mfc_buf *dst_mb;
+	struct mfc_buf *dst_mb, *src_mb;
 	int ret;
 
 	enc->header_size = mfc_get_enc_strm_size();
@@ -1262,6 +1262,15 @@ static int __mfc_handle_seq_enc(struct mfc_ctx *ctx)
 				mfc_err_dev("no dst buffers\n");
 				return -EAGAIN;
 			}
+
+			/* The header left with timestamp 0. Under ffmpeg -copyts
+			 * that is a packet 0 s into a stream that starts at the
+			 * seek point, and HLS players took the 0 as the position.
+			 * It belongs to the first frame, which is queued by now. */
+			src_mb = mfc_get_buf(&ctx->buf_queue_lock,
+					&ctx->src_buf_queue, MFC_BUF_NO_TOUCH_USED);
+			if (src_mb)
+				dst_mb->vb.vb2_buf.timestamp = src_mb->vb.vb2_buf.timestamp;
 
 			vb2_set_plane_payload(&dst_mb->vb.vb2_buf, 0, mfc_get_enc_strm_size());
 			vb2_buffer_done(&dst_mb->vb.vb2_buf, VB2_BUF_STATE_DONE);
