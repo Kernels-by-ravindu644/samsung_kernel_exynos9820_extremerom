@@ -565,6 +565,11 @@ static int mfc_open(struct file *file)
 			}
 			dev->num_drm_inst++;
 			ctx->is_drm = 1;
+			/* Protected content needs protected buffers. An MMAP
+			 * buffer is plain memory: the secure firmware faulted
+			 * the secure SysMMU on one, and that is a panic. */
+			ctx->vq_src.io_modes &= ~VB2_MMAP;
+			ctx->vq_dst.io_modes &= ~VB2_MMAP;
 
 			mfc_info_ctx("DRM instance is opened [%d:%d]\n",
 					dev->num_drm_inst, dev->num_inst);
