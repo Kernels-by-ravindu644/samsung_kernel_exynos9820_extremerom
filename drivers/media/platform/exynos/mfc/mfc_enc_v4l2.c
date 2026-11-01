@@ -517,6 +517,12 @@ static int mfc_enc_s_fmt_vid_out_mplane(struct file *file, void *priv,
 	}
 	ctx->src_fmt = fmt;
 
+	/* V4L2 lets the driver fill num_planes in S_FMT, and generic userspace
+	 * (ffmpeg's v4l2m2m encoders) leaves it 0. Only Samsung's own HAL passes
+	 * the count, so refusing 0 shut every other client out. */
+	if (!pix_fmt_mp->num_planes)
+		pix_fmt_mp->num_planes = ctx->src_fmt->mem_planes;
+
 	if (ctx->src_fmt->mem_planes != pix_fmt_mp->num_planes) {
 		mfc_err_ctx("[FRAME] enc src plane number is different (%d != %d)\n",
 				ctx->src_fmt->mem_planes, pix_fmt_mp->num_planes);
