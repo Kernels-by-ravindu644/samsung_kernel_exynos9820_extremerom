@@ -200,6 +200,13 @@ static int mfc_enc_buf_prepare(struct vb2_buffer *vb)
 		}
 
 		for (i = 0; i < ctx->src_fmt->mem_planes; i++) {
+			/* Only a dmabuf can be a buffer container, and an MMAP
+			 * plane's m.fd is really its mem_offset. */
+			if (vb->memory != V4L2_MEMORY_DMABUF) {
+				bufcon_dmabuf[i] = NULL;
+				buf->num_bufs_in_batch = 0;
+				goto single_buf;
+			}
 			bufcon_dmabuf[i] = dma_buf_get(vb->planes[i].m.fd);
 			if (IS_ERR(bufcon_dmabuf[i])) {
 				mfc_err_ctx("failed to get bufcon dmabuf\n");
@@ -236,6 +243,7 @@ static int mfc_enc_buf_prepare(struct vb2_buffer *vb)
 				dma_addr_t start_raw;
 
 				dma_buf_put(bufcon_dmabuf[i]);
+single_buf:
 				start_raw = mfc_mem_get_daddr_vb(vb, 0);
 				if (start_raw == 0) {
 					mfc_err_ctx("Plane mem not allocated\n");

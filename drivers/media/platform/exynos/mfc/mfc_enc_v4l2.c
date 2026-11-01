@@ -625,11 +625,10 @@ static int mfc_enc_reqbufs(struct file *file, void *priv,
 
 	mfc_debug_enter();
 
-	if (reqbufs->memory == V4L2_MEMORY_MMAP) {
-		mfc_err_ctx("Not supported memory type (%d)\n", reqbufs->memory);
-		return -EINVAL;
-	}
-
+	/* MMAP was refused although vb2_dma_sg_alloc() maps its buffers for
+	 * the MFC like any dmabuf. Generic V4L2 clients (ffmpeg's v4l2m2m
+	 * encoders) only speak MMAP, so they could never encode. The decoder
+	 * still refuses it: it tracks its reference frames by dmabuf fd. */
 	if (ctx->otf_handle) {
 		mfc_info_ctx("[OTF] skip reqbufs\n");
 		return 0;
