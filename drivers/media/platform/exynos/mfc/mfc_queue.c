@@ -889,6 +889,13 @@ void mfc_store_dpb(struct mfc_ctx *ctx, struct vb2_buffer *vb)
 
 	spin_unlock_irqrestore(&ctx->buf_queue_lock, flags);
 
+	/* The keep-alive below holds a dmabuf the HAL may swap out of this
+	 * slot while the MFC still references it. An MMAP buffer is vb2's own,
+	 * never changes slot and lives until REQBUFS(0), and its m.fd is really
+	 * a mem_offset, so dma_buf_get() on it would grab an unrelated fd. */
+	if (vb->memory != V4L2_MEMORY_DMABUF)
+		return;
+
 	mutex_lock(&dec->dpb_mutex);
 	if (!dec->assigned_refcnt[index]) {
 		mfc_debug(2, "[IOVMM] map the new DPB[%d] %#llx\n", index, mfc_buf->addr[0][0]);

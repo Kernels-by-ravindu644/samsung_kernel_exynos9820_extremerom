@@ -586,10 +586,9 @@ static int mfc_dec_reqbufs(struct file *file, void *priv,
 
 	mfc_debug_enter();
 
-	if (reqbufs->memory == V4L2_MEMORY_MMAP) {
-		mfc_err_ctx("Not supported memory type (%d)\n", reqbufs->memory);
-		return -EINVAL;
-	}
+	/* MMAP is how ffmpeg's v4l2m2m decoders bring buffers. They come from
+	 * vb2_dma_sg_alloc() with an iova like an imported dmabuf, and never
+	 * change slot, so mfc_store_dpb() needs no keep-alive for them. */
 
 	if (reqbufs->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		mfc_debug(4, "dec src reqbuf(%d)\n", reqbufs->count);
@@ -685,6 +684,14 @@ static int mfc_dec_querybuf(struct file *file, void *priv,
 		if (ret != 0) {
 			mfc_err_dev("dec dst: error in vb2_querybuf()\n");
 			return ret;
+		}
+		/* Both queues number their offsets from 0 and mfc_mmap() tells
+		 * them apart by this base. Decoded frames have a plane each. */
+		if (buf->memory == V4L2_MEMORY_MMAP) {
+			int i;
+
+			for (i = 0; i < buf->length; i++)
+				buf->m.planes[i].m.mem_offset += DST_QUEUE_OFF_BASE;
 		}
 	} else if (buf->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		mfc_debug(4, "dec src querybuf, state: %d\n", ctx->state);
