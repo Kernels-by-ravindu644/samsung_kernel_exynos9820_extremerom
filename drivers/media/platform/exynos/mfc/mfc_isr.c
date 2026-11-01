@@ -845,6 +845,19 @@ static void __mfc_handle_stream_copy_timestamp(struct mfc_ctx *ctx, struct mfc_b
 		dst_mb->vb.vb2_buf.timestamp = new_timestamp;
 }
 
+/* Batch mode stamps the destination in __mfc_handle_stream_copy_timestamp();
+ * single buffers never were, so every packet left with timestamp 0 and ffmpeg
+ * could not order them. With B-frames off the frame released here is the one
+ * whose stream __mfc_handle_stream_output() returns next. */
+static void __mfc_handle_stream_single_timestamp(struct mfc_ctx *ctx, struct mfc_buf *src_mb)
+{
+	struct mfc_buf *dst_mb;
+
+	dst_mb = mfc_get_buf(&ctx->buf_queue_lock, &ctx->dst_buf_queue, MFC_BUF_NO_TOUCH_USED);
+	if (dst_mb)
+		dst_mb->vb.vb2_buf.timestamp = src_mb->vb.vb2_buf.timestamp;
+}
+
 static void __mfc_handle_stream_input(struct mfc_ctx *ctx)
 {
 	struct mfc_raw_info *raw;
@@ -907,6 +920,7 @@ static void __mfc_handle_stream_input(struct mfc_ctx *ctx)
 				mfc_err_ctx("failed in recover_buf_ctrls_val\n");
 
 			mfc_debug(3, "find src buf in src_queue\n");
+			__mfc_handle_stream_single_timestamp(ctx, src_mb);
 			vb2_buffer_done(&src_mb->vb.vb2_buf, VB2_BUF_STATE_DONE);
 
 			/* encoder src buffer CFW UNPROT */
@@ -918,6 +932,7 @@ static void __mfc_handle_stream_input(struct mfc_ctx *ctx)
 					&ctx->ref_buf_queue, enc_addr[0]);
 			if (ref_mb) {
 				mfc_debug(3, "find src buf in ref_queue\n");
+				__mfc_handle_stream_single_timestamp(ctx, ref_mb);
 				vb2_buffer_done(&ref_mb->vb.vb2_buf, VB2_BUF_STATE_DONE);
 
 				/* encoder src buffer CFW UNPROT */
