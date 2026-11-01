@@ -112,7 +112,8 @@ static void *vb2_dma_sg_alloc(struct device *dev, unsigned long dma_attrs,
 {
 	struct vb2_dma_sg_buf *buf;
 	struct sg_table *sgt;
-	int ret;
+	struct scatterlist *sg;
+	int ret, i;
 	int num_pages;
 	int ioprot = IOMMU_READ	| IOMMU_WRITE;
 
@@ -149,6 +150,12 @@ static void *vb2_dma_sg_alloc(struct device *dev, unsigned long dma_attrs,
 	buf->dev = get_device(dev);
 
 	sgt = &buf->sg_table;
+
+	/* Same fixup as get_userptr: prepare/finish sync caches through
+	 * dma_address. Left at 0, the first QBUF of an MMAP buffer
+	 * invalidated a bogus address and panicked. */
+	for_each_sg(sgt->sgl, sg, sgt->orig_nents, i)
+		sg->dma_address = sg_phys(sg);
 
 	if (!(memflags & VB2_DMA_SG_MEMFLAG_IOMMU_UNCACHED) &&
 	    (device_get_dma_attr(dev) == DEV_DMA_COHERENT))
