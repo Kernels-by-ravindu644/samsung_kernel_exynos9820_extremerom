@@ -324,6 +324,30 @@ static void mfc_enc_buf_cleanup(struct vb2_buffer *vb)
 	mfc_debug_leave();
 }
 
+/* V4L2 end of stream: once the drain is over, hand back an empty CAPTURE
+ * buffer flagged LAST, after which DQBUF returns EPIPE. ffmpeg's v4l2m2m
+ * drains by STREAMOFF on OUTPUT (there is no ENCODER_CMD here) and then waits
+ * for exactly this, forever. Only MMAP queues get it: Samsung's HAL always
+ * uses DMABUF, stops OUTPUT for resolution changes too, and must not start
+ * seeing LAST buffers. */
+static void __mfc_enc_return_last(struct mfc_ctx *ctx)
+{
+	struct mfc_buf *dst_mb;
+
+	if (ctx->state != MFCINST_FINISHED ||
+	    ctx->vq_dst.memory != VB2_MEMORY_MMAP)
+		return;
+
+	dst_mb = mfc_get_del_buf(&ctx->buf_queue_lock, &ctx->dst_buf_queue,
+			MFC_BUF_NO_TOUCH_USED);
+	if (!dst_mb)
+		return;
+
+	vb2_set_plane_payload(&dst_mb->vb.vb2_buf, 0, 0);
+	dst_mb->vb.flags |= V4L2_BUF_FLAG_LAST;
+	vb2_buffer_done(&dst_mb->vb.vb2_buf, VB2_BUF_STATE_DONE);
+}
+
 static int mfc_enc_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct mfc_ctx *ctx = q->drv_priv;
@@ -413,6 +437,9 @@ static void mfc_enc_stop_streaming(struct vb2_queue *q)
 	if (ctx->state == MFCINST_FINISHING)
 		mfc_change_state(ctx, MFCINST_FINISHED);
 
+	if (q->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE)
+		__mfc_enc_return_last(ctx);
+
 	mfc_debug(2, "buffer cleanup is done in stop_streaming, type : %d\n", q->type);
 
 	mfc_clear_bit(ctx->num, &dev->work_bits);
@@ -442,6 +469,7 @@ static void mfc_enc_buf_queue(struct vb2_buffer *vb)
 		/* Mark destination as available for use by MFC */
 		mfc_add_tail_buf(&ctx->buf_queue_lock, &ctx->dst_buf_queue, buf);
 		mfc_qos_update_framerate(ctx, 0, 1);
+		__mfc_enc_return_last(ctx);
 	} else if (vq->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		for (i = 0; i < ctx->src_fmt->mem_planes; i++)
 			mfc_debug(2, "[BUFINFO] ctx[%d] add src index: %d, addr[%d]: 0x%08llx\n",
