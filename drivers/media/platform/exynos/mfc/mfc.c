@@ -845,7 +845,19 @@ static unsigned int mfc_poll(struct file *file,
 
 	mfc_debug_enter();
 
-	if (req_events & (POLLOUT | POLLWRNORM)) {
+	/* Generic m2m clients (ffmpeg's v4l2m2m) wait for both directions in
+	 * one poll, as v4l2_m2m_poll() serves them. Answering from the source
+	 * queue alone never woke them for CAPTURE: the encoder filled every
+	 * CAPTURE buffer and waited for a DQBUF the client never made.
+	 * POLLERR only when both queues say it, like v4l2_m2m_poll(). Samsung's
+	 * HAL polls one direction at a time and takes the branches below. */
+	if ((req_events & (POLLOUT | POLLWRNORM)) &&
+	    (req_events & (POLLIN | POLLRDNORM))) {
+		unsigned int src = vb2_poll(&ctx->vq_src, file, wait);
+		unsigned int dst = vb2_poll(&ctx->vq_dst, file, wait);
+
+		ret = ((src | dst) & ~POLLERR) | (src & dst & POLLERR);
+	} else if (req_events & (POLLOUT | POLLWRNORM)) {
 		mfc_debug(2, "wait source buffer\n");
 		ret = vb2_poll(&ctx->vq_src, file, wait);
 	} else if (req_events & (POLLIN | POLLRDNORM)) {
