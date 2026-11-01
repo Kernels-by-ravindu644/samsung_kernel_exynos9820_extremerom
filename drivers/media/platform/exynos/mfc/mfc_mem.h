@@ -16,8 +16,9 @@
 #include "mfc_common.h"
 
 /* Offset base used to differentiate between CAPTURE and OUTPUT
-*  while mmaping */
-#define DST_QUEUE_OFF_BASE      (TASK_SIZE / 2)
+*  while mmaping. Upstream s5p-mfc's value: TASK_SIZE / 2 is 1 << 38 for a
+*  64-bit process and does not fit the 32-bit v4l2 mem_offset. */
+#define DST_QUEUE_OFF_BASE      (1 << 30)
 
 static inline dma_addr_t mfc_mem_get_daddr_vb(
 	struct vb2_buffer *vb, unsigned int n)

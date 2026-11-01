@@ -704,6 +704,10 @@ static int mfc_enc_querybuf(struct file *file, void *priv,
 			mfc_err_dev("enc dst: error in vb2_querybuf()\n");
 			return ret;
 		}
+		/* Both queues number their offsets from 0, and mfc_mmap() tells
+		 * them apart by this base, as upstream s5p-mfc does. */
+		if (buf->memory == V4L2_MEMORY_MMAP)
+			buf->m.planes[0].m.mem_offset += DST_QUEUE_OFF_BASE;
 	} else if (buf->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		mfc_debug(4, "enc src querybuf, state: %d\n", ctx->state);
 		ret = vb2_querybuf(&ctx->vq_src, buf);
