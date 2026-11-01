@@ -406,6 +406,15 @@ static int mfc_enc_s_fmt_vid_cap_mplane(struct file *file, void *priv,
 	mfc_info_ctx("[STREAM] Enc dst codec(%d) : %s\n",
 			ctx->codec_mode, ctx->dst_fmt->name);
 
+	/* Without SPS/PPS on every IDR only the start of the stream decodes,
+	 * so a player joining mid-stream (each HLS segment after the first)
+	 * shows nothing. The params are a union, so this waits for the codec.
+	 * The control set after S_FMT still overrides it. */
+	if (fmt->fourcc == V4L2_PIX_FMT_H264)
+		enc->params.codec.h264.prepend_sps_pps_to_idr = 1;
+	else if (fmt->fourcc == V4L2_PIX_FMT_HEVC)
+		enc->params.codec.hevc.prepend_sps_pps_to_idr = 1;
+
 	if (ctx->otf_handle) {
 		if (ctx->dst_fmt->fourcc != V4L2_PIX_FMT_H264 &&
 				ctx->dst_fmt->fourcc != V4L2_PIX_FMT_HEVC) {
@@ -2062,6 +2071,22 @@ static int mfc_enc_s_ext_ctrls(struct file *file, void *priv,
 
 		ctrl.id = ext_ctrl->id;
 		ctrl.value = ext_ctrl->value;
+
+		/* ffmpeg asks for keyframes with the standard control, which
+		 * this driver never knew, so -force_key_frames did nothing and
+		 * the GOP's own I-frames are not IDRs: an HLS segment could
+		 * not be decoded on its own. The HAL forces them through
+		 * FORCE_FRAME_TYPE, which lands on the next queued frame. */
+		if (ctrl.id == V4L2_CID_MPEG_VIDEO_FORCE_KEY_FRAME) {
+			ctrl.id = V4L2_CID_MPEG_MFC51_VIDEO_FORCE_FRAME_TYPE;
+			ctrl.value = V4L2_MPEG_MFC51_VIDEO_FORCE_FRAME_TYPE_I_FRAME;
+			ret = __mfc_enc_set_ctrl_val(ctx, &ctrl);
+			if (ret != 0) {
+				f->error_idx = i;
+				break;
+			}
+			continue;
+		}
 
 		ret = __mfc_enc_check_ctrl_val(ctx, &ctrl);
 		if (ret != 0) {
