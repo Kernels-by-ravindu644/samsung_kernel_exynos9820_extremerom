@@ -380,6 +380,32 @@ static void __mfc_dec_dst_stop_streaming(struct mfc_ctx *ctx)
 	}
 }
 
+/* There is no VIDIOC_DECODER_CMD here, so ffmpeg's v4l2m2m decoders drain by
+ * STREAMOFF on OUTPUT and then wait on CAPTURE for a LAST buffer or EPIPE,
+ * forever. Signal it through vb2 alone, so the dynamic DPB bookkeeping is
+ * never touched: flag the newest decoded frame still waiting to be dequeued,
+ * or, with none waiting, end the queue now. Frames held in the DPB for
+ * reordering are dropped, a few at the very end of a stream. Only MMAP
+ * queues: Samsung's HAL uses DMABUF and STREAMOFFs OUTPUT to seek. */
+static void __mfc_dec_end_mmap_stream(struct mfc_ctx *ctx)
+{
+	struct vb2_queue *q = &ctx->vq_dst;
+	unsigned long flags;
+
+	if (q->memory != VB2_MEMORY_MMAP || !vb2_is_streaming(q))
+		return;
+
+	spin_lock_irqsave(&q->done_lock, flags);
+	if (list_empty(&q->done_list))
+		q->last_buffer_dequeued = true;
+	else
+		to_vb2_v4l2_buffer(list_last_entry(&q->done_list,
+				struct vb2_buffer, done_entry))->flags |= V4L2_BUF_FLAG_LAST;
+	spin_unlock_irqrestore(&q->done_lock, flags);
+
+	wake_up_all(&q->done_wq);
+}
+
 static void mfc_dec_stop_streaming(struct vb2_queue *q)
 {
 	struct mfc_ctx *ctx = q->drv_priv;
@@ -400,8 +426,10 @@ static void mfc_dec_stop_streaming(struct vb2_queue *q)
 
 	if (q->type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE)
 		__mfc_dec_dst_stop_streaming(ctx);
-	else if (q->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE)
+	else if (q->type == V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE) {
 		__mfc_dec_src_stop_streaming(ctx);
+		__mfc_dec_end_mmap_stream(ctx);
+	}
 
 	if (ctx->state == MFCINST_FINISHING)
 		mfc_change_state(ctx, MFCINST_RUNNING);
