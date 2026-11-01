@@ -479,6 +479,7 @@ void mfc_set_pixel_format(struct mfc_ctx *ctx, unsigned int format)
 		break;
 	case V4L2_PIX_FMT_YUV420M:
 	case V4L2_PIX_FMT_YUV420N:
+	case V4L2_PIX_FMT_YUV420:
 		pix_val = 3;
 		break;
 	/* For 10bit direct set */

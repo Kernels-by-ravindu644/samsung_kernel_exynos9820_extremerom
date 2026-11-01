@@ -42,6 +42,17 @@ struct mfc_fmt enc_formats[] = {
 		.mem_planes = 1,
 	},
 	{
+		/* Plain contiguous I420, which ffmpeg's v4l2m2m asks for when
+		 * handed yuv420p (Jellyfin always is). YUV420N is not it: its
+		 * planes are padded to 16 lines plus 256 bytes. */
+		.name = "4:2:0 3 Planes Y/Cb/Cr contiguous",
+		.fourcc = V4L2_PIX_FMT_YUV420,
+		.codec_mode = MFC_FORMATS_NO_CODEC,
+		.type = MFC_FMT_FRAME,
+		.num_planes = 3,
+		.mem_planes = 1,
+	},
+	{
 		.name = "4:2:0 3 Planes Y/Cr/Cb",
 		.fourcc = V4L2_PIX_FMT_YVU420M,
 		.codec_mode = MFC_FORMATS_NO_CODEC,

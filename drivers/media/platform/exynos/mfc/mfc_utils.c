@@ -122,6 +122,7 @@ static void __mfc_set_linear_stride_size(struct mfc_ctx *ctx,
 	switch (fmt->fourcc) {
 	case V4L2_PIX_FMT_YUV420M:
 	case V4L2_PIX_FMT_YUV420N:
+	case V4L2_PIX_FMT_YUV420:
 	case V4L2_PIX_FMT_YVU420M:
 		raw->stride[0] = ALIGN(ctx->img_width, 16);
 		raw->stride[1] = ALIGN(raw->stride[0] >> 1, 16);
@@ -324,6 +325,7 @@ void mfc_enc_calc_src_size(struct mfc_ctx *ctx)
 	switch (ctx->src_fmt->fourcc) {
 	case V4L2_PIX_FMT_YUV420M:
 	case V4L2_PIX_FMT_YUV420N:
+	case V4L2_PIX_FMT_YUV420:
 	case V4L2_PIX_FMT_YVU420M:
 		raw->plane_size[0] = ALIGN(default_size, 256) + extra;
 		raw->plane_size[1] = ALIGN(default_size >> 2, 256) + extra;

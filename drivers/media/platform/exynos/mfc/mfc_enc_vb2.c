@@ -254,6 +254,16 @@ single_buf:
 					buf->addr[0][1] = NV12N_CBCR_BASE(start_raw,
 							ctx->img_width,
 							ctx->img_height);
+				} else if (ctx->src_fmt->fourcc == V4L2_PIX_FMT_YUV420) {
+					/* Planes back to back at the strides the MFC reads
+					 * with. ffmpeg packs them at the frame's linesize,
+					 * which is the same whenever the width is a multiple
+					 * of 64, as Jellyfin's scaler makes it. */
+					buf->addr[0][0] = start_raw;
+					buf->addr[0][1] = start_raw +
+						ctx->raw_buf.stride[0] * ctx->img_height;
+					buf->addr[0][2] = buf->addr[0][1] +
+						ctx->raw_buf.stride[1] * (ctx->img_height / 2);
 				} else if (ctx->src_fmt->fourcc == V4L2_PIX_FMT_YUV420N) {
 					buf->addr[0][0] = start_raw;
 					buf->addr[0][1] = YUV420N_CB_BASE(start_raw,
