@@ -4230,6 +4230,28 @@ dhd_rx_frame(dhd_pub_t *dhdp, int ifidx, void *pktbuf, int numpkt, uint8 chan)
 
 		ASSERT(ifp);
 		skb->dev = ifp->net;
+
+		/* The firmware leaves the 8-byte CCMP MIC on about a quarter of
+		 * the frames it hands up, so a full-size frame from a station is
+		 * 1522 bytes. IP trims that on local delivery, but a bridge or a
+		 * veth checks the raw length and frees the frame as oversized,
+		 * which cost a bridged softAP one full-size upload frame in four.
+		 * Cut every IP frame to the length its own header declares, here,
+		 * before intra-BSS forwarding sends it on to another station.
+		 */
+		if (skb->len >= ETH_HLEN + 40) {
+			uint16 ethertype = (skb->data[12] << 8) | skb->data[13];
+			uint8 *l3 = skb->data + ETH_HLEN;
+			uint l3len = 0;
+
+			if (ethertype == ETHER_TYPE_IP)
+				l3len = (l3[2] << 8) | l3[3];
+			/* payload_len 0 is a jumbogram, those keep their length */
+			else if (ethertype == ETHER_TYPE_IPV6 && ((l3[4] << 8) | l3[5]))
+				l3len = 40 + ((l3[4] << 8) | l3[5]);
+			if (l3len >= 20 && ETH_HLEN + l3len < skb->len)
+				pskb_trim_rcsum(skb, ETH_HLEN + l3len);
+		}
 #ifdef DHD_WET
 		/* wet related packet proto manipulation should be done in DHD
 		 * since dongle doesn't have complete payload
