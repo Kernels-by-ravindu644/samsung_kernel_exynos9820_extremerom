@@ -9,6 +9,7 @@
  */
 
 #include <linux/backlight.h>
+#include <linux/moduleparam.h>
 #include <linux/extremerom/brightness.h>
 #include "panel.h"
 #include "panel_bl.h"
@@ -22,6 +23,17 @@
 #include "panel_drv.h"
 #include "panel_irc.h"
 
+/*
+ * Floor (plat_br units, e.g. 9000 = UI 90/255) for the main display
+ * brightness. Aged AMOLED panels flicker green/white and ghost-touch when
+ * driven below some level; clamping here keeps every path (slider, wake
+ * ramp, resume restore) above it. 0 = off. Tune live as root:
+ *   /sys/module/panel_bl/parameters/min_hw_brightness
+ * ponytail: takes effect on the next brightness change, not instantly.
+ */
+static int min_hw_brightness;
+module_param(min_hw_brightness, int, 0644);
+MODULE_PARM_DESC(min_hw_brightness, "Minimum main-display plat_br, 0 = off");
 
 #ifdef DEBUG_PAC
 static void print_tbl(int *tbl, int sz)
@@ -649,6 +661,14 @@ int panel_bl_set_brightness(struct panel_bl_device *panel_bl, int id, int force)
 	panel = to_panel_device(panel_bl);
 	panel_bl->props.id = id;
 	subdev = &panel_bl->subdev[id];
+	/*
+	 * Write the clamp back to subdev: AOR/IRC maptbl helpers read
+	 * subdev->brightness directly. 0 (off) is left alone.
+	 */
+	if (id == PANEL_BL_SUBDEV_TYPE_DISP && subdev->brightness > 0 &&
+	    subdev->brightness < min_hw_brightness)
+		subdev->brightness = min_t(int, min_hw_brightness,
+					   get_max_brightness(panel_bl));
 	brightness = subdev->brightness;
 
 	if (!subdev->brt_tbl.brt || subdev->brt_tbl.sz_brt == 0) {
