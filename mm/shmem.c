@@ -1198,7 +1198,11 @@ static int shmem_unuse_swap_entries(struct inode *inode, struct pagevec pvec,
 			put_page(page);
 			ret++;
 		}
-		if (error == -ENOMEM)
+		/*
+		 * A page that cannot be read back stays a swap entry, and the
+		 * caller would find it again for ever: give up on -EIO too.
+		 */
+		if (error == -ENOMEM || error == -EIO)
 			break;
 		error = 0;
 	}
