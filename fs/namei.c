@@ -4789,6 +4789,15 @@ SYSCALL_DEFINE5(renameat2, int, olddfd, const char __user *, oldname,
 	    (flags & RENAME_EXCHANGE))
 		return -EINVAL;
 
+	/*
+	 * Mainline dropped this test together with the one in vfs_mknod().
+	 * It stays here: overlayfs does not come this way, and without it any
+	 * process could run the whiteout rename of the filesystem it writes
+	 * to, which only root has ever exercised on this kernel.
+	 */
+	if ((flags & RENAME_WHITEOUT) && !capable(CAP_MKNOD))
+		return -EPERM;
+
 	if (flags & RENAME_EXCHANGE)
 		target_flags = 0;
 
