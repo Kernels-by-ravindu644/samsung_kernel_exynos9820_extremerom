@@ -326,6 +326,8 @@ static int ovl_show_options(struct seq_file *m, struct dentry *dentry)
 	if (ufs->config.override_creds != ovl_override_creds_def)
 		seq_show_option(m, "override_creds",
 				ufs->config.override_creds ? "on" : "off");
+	if (ufs->config.userxattr)
+		seq_puts(m, ",userxattr");
 	return 0;
 }
 
@@ -361,6 +363,7 @@ enum {
 	OPT_INDEX_OFF,
 	OPT_OVERRIDE_CREDS_ON,
 	OPT_OVERRIDE_CREDS_OFF,
+	OPT_USERXATTR,
 	OPT_ERR,
 };
 
@@ -375,6 +378,7 @@ static const match_table_t ovl_tokens = {
 	{OPT_INDEX_OFF,			"index=off"},
 	{OPT_OVERRIDE_CREDS_ON,		"override_creds=on"},
 	{OPT_OVERRIDE_CREDS_OFF,	"override_creds=off"},
+	{OPT_USERXATTR,			"userxattr"},
 	{OPT_ERR,			NULL}
 };
 
@@ -404,6 +408,7 @@ static char *ovl_next_opt(char **s)
 static int ovl_parse_opt(char *opt, struct ovl_config *config)
 {
 	char *p;
+	bool redirect_opt = false, index_opt = false;
 
 	config->override_creds = ovl_override_creds_def;
 	while ((p = ovl_next_opt(&opt)) != NULL) {
@@ -442,18 +447,22 @@ static int ovl_parse_opt(char *opt, struct ovl_config *config)
 
 		case OPT_REDIRECT_DIR_ON:
 			config->redirect_dir = true;
+			redirect_opt = true;
 			break;
 
 		case OPT_REDIRECT_DIR_OFF:
 			config->redirect_dir = false;
+			redirect_opt = true;
 			break;
 
 		case OPT_INDEX_ON:
 			config->index = true;
+			index_opt = true;
 			break;
 
 		case OPT_INDEX_OFF:
 			config->index = false;
+			index_opt = true;
 			break;
 
 		case OPT_OVERRIDE_CREDS_ON:
@@ -462,6 +471,10 @@ static int ovl_parse_opt(char *opt, struct ovl_config *config)
 
 		case OPT_OVERRIDE_CREDS_OFF:
 			config->override_creds = false;
+			break;
+
+		case OPT_USERXATTR:
+			config->userxattr = true;
 			break;
 
 		default:
@@ -476,6 +489,25 @@ static int ovl_parse_opt(char *opt, struct ovl_config *config)
 			config->workdir);
 		kfree(config->workdir);
 		config->workdir = NULL;
+	}
+
+	/*
+	 * Resolve userxattr -> !redirect_dir && !index dependency.  Both act
+	 * on the value of a private xattr, which the owner of a file can write
+	 * with userxattr: a path to follow, a file handle to decode.  Refuse
+	 * them when they were asked for, drop them when they are the default.
+	 */
+	if (config->userxattr) {
+		if (config->redirect_dir && redirect_opt) {
+			pr_err("overlayfs: conflicting options: userxattr,redirect_dir=on\n");
+			return -EINVAL;
+		}
+		if (config->index && index_opt) {
+			pr_err("overlayfs: conflicting options: userxattr,index=on\n");
+			return -EINVAL;
+		}
+		config->redirect_dir = false;
+		config->index = false;
 	}
 
 	return 0;
@@ -854,8 +886,14 @@ ovl_posix_acl_default_xattr_handler = {
 	.set = ovl_posix_acl_xattr_set,
 };
 
-static const struct xattr_handler ovl_own_xattr_handler = {
+static const struct xattr_handler ovl_own_trusted_xattr_handler = {
 	.prefix	= OVL_XATTR_PREFIX,
+	.get = ovl_own_xattr_get,
+	.set = ovl_own_xattr_set,
+};
+
+static const struct xattr_handler ovl_own_user_xattr_handler = {
+	.prefix	= OVL_XATTR_USER_PREFIX,
 	.get = ovl_own_xattr_get,
 	.set = ovl_own_xattr_set,
 };
@@ -867,12 +905,22 @@ static const struct xattr_handler ovl_other_xattr_handler = {
 	.set = ovl_other_xattr_set,
 };
 
-static const struct xattr_handler *ovl_xattr_handlers[] = {
+static const struct xattr_handler *ovl_trusted_xattr_handlers[] = {
 #ifdef CONFIG_FS_POSIX_ACL
 	&ovl_posix_acl_access_xattr_handler,
 	&ovl_posix_acl_default_xattr_handler,
 #endif
-	&ovl_own_xattr_handler,
+	&ovl_own_trusted_xattr_handler,
+	&ovl_other_xattr_handler,
+	NULL
+};
+
+static const struct xattr_handler *ovl_user_xattr_handlers[] = {
+#ifdef CONFIG_FS_POSIX_ACL
+	&ovl_posix_acl_access_xattr_handler,
+	&ovl_posix_acl_default_xattr_handler,
+#endif
+	&ovl_own_user_xattr_handler,
 	&ovl_other_xattr_handler,
 	NULL
 };
@@ -1056,16 +1104,18 @@ static int ovl_fill_super(struct super_block *sb, void *data, int silent)
 				pr_warn("overlayfs: upper fs does not support tmpfile.\n");
 
 			/*
-			 * Check if upper/work fs supports trusted.overlay.*
-			 * xattr
+			 * Check if upper/work fs supports
+			 * (trusted|user).overlay.* xattr
 			 */
-			err = ovl_do_setxattr(ufs->workdir, OVL_XATTR_OPAQUE,
+			err = ovl_do_setxattr(ufs->workdir,
+					      ovl_xattr(ufs, OVL_XATTR_OPAQUE),
 					      "0", 1, 0);
 			if (err) {
 				ufs->noxattr = true;
 				pr_warn("overlayfs: upper fs does not support xattr.\n");
 			} else {
-				vfs_removexattr(ufs->workdir, OVL_XATTR_OPAQUE);
+				vfs_removexattr(ufs->workdir,
+						ovl_xattr(ufs, OVL_XATTR_OPAQUE));
 			}
 
 			/* Check if upper/work fs supports file handles */
@@ -1165,7 +1215,8 @@ static int ovl_fill_super(struct super_block *sb, void *data, int silent)
 
 	sb->s_magic = OVERLAYFS_SUPER_MAGIC;
 	sb->s_op = &ovl_super_operations;
-	sb->s_xattr = ovl_xattr_handlers;
+	sb->s_xattr = ufs->config.userxattr ? ovl_user_xattr_handlers :
+		ovl_trusted_xattr_handlers;
 	sb->s_fs_info = ufs;
 	sb->s_flags |= MS_POSIXACL | MS_NOREMOTELOCK;
 
@@ -1181,7 +1232,7 @@ static int ovl_fill_super(struct super_block *sb, void *data, int silent)
 
 	if (upperpath.dentry) {
 		oe->has_upper = true;
-		if (ovl_is_impuredir(upperpath.dentry))
+		if (ovl_is_impuredir(sb, upperpath.dentry))
 			ovl_set_flag(OVL_IMPURE, d_inode(root_dentry));
 	}
 	for (i = 0; i < numlower; i++) {

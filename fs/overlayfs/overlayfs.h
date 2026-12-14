@@ -27,6 +27,20 @@ enum ovl_path_type {
 #define OVL_XATTR_IMPURE OVL_XATTR_PREFIX "impure"
 #define OVL_XATTR_NLINK OVL_XATTR_PREFIX "nlink"
 
+/*
+ * With the userxattr mount option the private xattrs are kept under
+ * "user.overlay.", which a mounter in a user namespace may write.  Whoever
+ * owns a file can write them too, so nothing that acts on their value is
+ * allowed there: redirect_dir and the inodes index are off, and redirect and
+ * nlink have no "user." form.  ovl_xattr() does not build for those two.
+ */
+#define OVL_XATTR_USER_PREFIX XATTR_USER_PREFIX "overlay."
+#define OVL_XATTR_OPAQUE_USER OVL_XATTR_USER_PREFIX "opaque"
+#define OVL_XATTR_ORIGIN_USER OVL_XATTR_USER_PREFIX "origin"
+#define OVL_XATTR_IMPURE_USER OVL_XATTR_USER_PREFIX "impure"
+
+#define ovl_xattr(ofs, name) ((ofs)->config.userxattr ? name ## _USER : name)
+
 enum ovl_flag {
 	OVL_IMPURE,
 	OVL_INDEX,
@@ -240,11 +254,7 @@ int ovl_nlink_start(struct dentry *dentry, bool *locked);
 void ovl_nlink_end(struct dentry *dentry, bool locked);
 int ovl_lock_rename_workdir(struct dentry *workdir, struct dentry *upperdir);
 
-static inline bool ovl_is_impuredir(struct dentry *dentry)
-{
-	return ovl_check_dir_xattr(dentry, OVL_XATTR_IMPURE);
-}
-
+bool ovl_is_impuredir(struct super_block *sb, struct dentry *dentry);
 
 /* namei.c */
 int ovl_verify_origin(struct dentry *dentry, struct vfsmount *mnt,
@@ -288,7 +298,7 @@ ssize_t ovl_listxattr(struct dentry *dentry, char *list, size_t size);
 struct posix_acl *ovl_get_acl(struct inode *inode, int type);
 int ovl_open_maybe_copy_up(struct dentry *dentry, unsigned int file_flags);
 int ovl_update_time(struct inode *inode, struct timespec *ts, int flags);
-bool ovl_is_private_xattr(const char *name);
+bool ovl_is_private_xattr(struct super_block *sb, const char *name);
 
 struct inode *ovl_new_inode(struct super_block *sb, umode_t mode, dev_t rdev);
 struct inode *ovl_get_inode(struct dentry *dentry, struct dentry *upperdentry,
@@ -319,6 +329,7 @@ int ovl_cleanup(struct inode *dir, struct dentry *dentry);
 /* copy_up.c */
 int ovl_copy_up(struct dentry *dentry);
 int ovl_copy_up_flags(struct dentry *dentry, int flags);
-int ovl_copy_xattr(struct dentry *old, struct dentry *new);
+int ovl_copy_xattr(struct super_block *sb, struct dentry *old,
+		   struct dentry *new);
 int ovl_set_attr(struct dentry *upper, struct kstat *stat);
 struct ovl_fh *ovl_encode_fh(struct dentry *lower, bool is_upper);

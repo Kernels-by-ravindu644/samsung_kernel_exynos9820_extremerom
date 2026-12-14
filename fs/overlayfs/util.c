@@ -386,6 +386,13 @@ bool ovl_check_dir_xattr(struct dentry *dentry, const char *name)
 	return false;
 }
 
+bool ovl_is_impuredir(struct super_block *sb, struct dentry *dentry)
+{
+	struct ovl_fs *ofs = sb->s_fs_info;
+
+	return ovl_check_dir_xattr(dentry, ovl_xattr(ofs, OVL_XATTR_IMPURE));
+}
+
 int ovl_check_setxattr(struct dentry *dentry, struct dentry *upperdentry,
 		       const char *name, const void *value, size_t size,
 		       int xerr)
@@ -410,6 +417,7 @@ int ovl_check_setxattr(struct dentry *dentry, struct dentry *upperdentry,
 int ovl_set_impure(struct dentry *dentry, struct dentry *upperdentry)
 {
 	int err;
+	struct ovl_fs *ofs = dentry->d_sb->s_fs_info;
 
 	if (ovl_test_flag(OVL_IMPURE, d_inode(dentry)))
 		return 0;
@@ -418,8 +426,8 @@ int ovl_set_impure(struct dentry *dentry, struct dentry *upperdentry)
 	 * Do not fail when upper doesn't support xattrs.
 	 * Upper inodes won't have origin nor redirect xattr anyway.
 	 */
-	err = ovl_check_setxattr(dentry, upperdentry, OVL_XATTR_IMPURE,
-				 "y", 1, 0);
+	err = ovl_check_setxattr(dentry, upperdentry,
+				 ovl_xattr(ofs, OVL_XATTR_IMPURE), "y", 1, 0);
 	if (!err)
 		ovl_set_flag(OVL_IMPURE, d_inode(dentry));
 

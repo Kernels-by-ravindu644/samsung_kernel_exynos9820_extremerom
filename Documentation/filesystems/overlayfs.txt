@@ -288,6 +288,24 @@ filesystem are not allowed.  If the underlying filesystem is changed,
 the behavior of the overlay is undefined, though it will not result in
 a crash or deadlock.
 
+User xattr
+----------
+
+The "-o userxattr" mount option forces overlayfs to use the
+"user.overlay." xattr namespace instead of "trusted.overlay.".  This is
+useful for unprivileged mounting of overlayfs.
+
+The two formats do not mix: a mount with userxattr does not look at
+"trusted.overlay." xattrs and a mount without it does not look at
+"user.overlay." ones.
+
+An xattr in the "user." namespace can be written by whoever owns the file,
+so with userxattr nothing acts on the value of one beyond hiding lower
+entries.  The redirect_dir and index features are turned off, and asking
+for one of them together with userxattr fails the mount.  A redirect found
+on a directory is not followed.  The copy up origin is written for the
+benefit of kernels that can use it, and is not read back.
+
 Testsuite
 ---------
 

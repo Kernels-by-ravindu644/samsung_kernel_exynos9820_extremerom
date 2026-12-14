@@ -18,6 +18,7 @@
 #include "ovl_entry.h"
 
 struct ovl_lookup_data {
+	struct super_block *sb;
 	struct qstr name;
 	bool is_dir;
 	bool opaque;
@@ -31,6 +32,14 @@ static int ovl_check_redirect(struct dentry *dentry, struct ovl_lookup_data *d,
 {
 	ssize_t res;
 	char *s, *next, *buf = NULL;
+	struct ovl_fs *ofs = d->sb->s_fs_info;
+
+	/*
+	 * With userxattr whoever owns a directory can write its private
+	 * xattrs, and a path taken from one must not be followed.
+	 */
+	if (ofs->config.userxattr)
+		return 0;
 
 	res = ovl_vfs_getxattr(dentry, OVL_XATTR_REDIRECT, NULL, 0);
 	if (res < 0) {
@@ -196,9 +205,11 @@ invalid:
 	goto out;
 }
 
-static bool ovl_is_opaquedir(struct dentry *dentry)
+static bool ovl_is_opaquedir(struct super_block *sb, struct dentry *dentry)
 {
-	return ovl_check_dir_xattr(dentry, OVL_XATTR_OPAQUE);
+	struct ovl_fs *ofs = sb->s_fs_info;
+
+	return ovl_check_dir_xattr(dentry, ovl_xattr(ofs, OVL_XATTR_OPAQUE));
 }
 
 static int ovl_lookup_single(struct dentry *base, struct ovl_lookup_data *d,
@@ -236,7 +247,7 @@ static int ovl_lookup_single(struct dentry *base, struct ovl_lookup_data *d,
 		goto out;
 	}
 	d->is_dir = true;
-	if (!d->last && ovl_is_opaquedir(this)) {
+	if (!d->last && ovl_is_opaquedir(d->sb, this)) {
 		d->stop = d->opaque = true;
 		goto out;
 	}
@@ -607,6 +618,7 @@ struct dentry *ovl_lookup(struct inode *dir, struct dentry *dentry,
 	unsigned int i;
 	int err;
 	struct ovl_lookup_data d = {
+		.sb = dentry->d_sb,
 		.name = dentry->d_name,
 		.is_dir = false,
 		.opaque = false,
@@ -630,7 +642,12 @@ struct dentry *ovl_lookup(struct inode *dir, struct dentry *dentry,
 			err = -EREMOTE;
 			goto out;
 		}
-		if (upperdentry && !d.is_dir) {
+		/*
+		 * With userxattr the origin is only written, for kernels that
+		 * can use it.  A file handle that the owner of the file can
+		 * write is not decoded here.
+		 */
+		if (upperdentry && !d.is_dir && !ofs->config.userxattr) {
 			BUG_ON(!d.stop || d.redirect);
 			/*
 			 * Lookup copy up origin by decoding origin file handle.
