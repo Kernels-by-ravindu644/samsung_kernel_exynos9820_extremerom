@@ -953,6 +953,19 @@ static int ovl_fill_super(struct super_block *sb, void *data, int silent)
 	if (err)
 		goto out_free_config;
 
+	/*
+	 * A mount made from a user namespace is only safe because every
+	 * access to the layers is checked against its mounter.  With
+	 * override_creds=off they are checked against the caller instead, so
+	 * a more privileged caller would read a directory the mounter cannot,
+	 * and leave the names in the cache that all callers share.
+	 */
+	if (sb->s_user_ns != &init_user_ns && !ufs->config.override_creds) {
+		pr_err("overlayfs: override_creds=off is not allowed for a mount from a user namespace\n");
+		err = -EPERM;
+		goto out_free_config;
+	}
+
 	err = -EINVAL;
 	if (!ufs->config.lowerdir) {
 		if (!silent)

@@ -112,6 +112,10 @@ are opened at privilege, but accessed without creating a form of
 privilege escalation, should only be used with strict understanding
 of the side effects and of the security policies.
 
+A mount made from a user namespace other than the initial one cannot
+turn override_creds off, the mount fails with EPERM.  Such a mount is
+only safe because the layers are accessed with the mounter's credentials.
+
 whiteouts and opaque directories
 --------------------------------
 
