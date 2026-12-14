@@ -596,9 +596,11 @@ retry:
 		goto out_err;
 	}
 out_unlock:
-	mnt_drop_write(mnt);
-	if (locked)
+	/* Not locked means mnt_want_write() failed: nothing to give back */
+	if (locked) {
+		mnt_drop_write(mnt);
 		inode_unlock(dir);
+	}
 
 	return work;
 
