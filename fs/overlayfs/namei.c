@@ -212,6 +212,29 @@ static bool ovl_is_opaquedir(struct super_block *sb, struct dentry *dentry)
 	return ovl_check_dir_xattr(dentry, ovl_xattr(ofs, OVL_XATTR_OPAQUE));
 }
 
+/*
+ * Is this the root of a layer, or the work or index directory?  A lookup
+ * inside a layer never gets to one unless layers overlap: upperdir and
+ * workdir were given inside a lowerdir, or a layer root was moved into
+ * another layer after the mount.
+ */
+static bool ovl_is_layer_root(struct super_block *sb, struct dentry *dentry)
+{
+	struct ovl_fs *ofs = sb->s_fs_info;
+	unsigned int i;
+
+	if (ofs->upper_mnt && dentry == ofs->upper_mnt->mnt_root)
+		return true;
+	if (dentry == ofs->workbasedir || dentry == ofs->workdir ||
+	    dentry == ofs->indexdir)
+		return true;
+	for (i = 0; i < ofs->numlower; i++)
+		if (dentry == ofs->lower_mnt[i]->mnt_root)
+			return true;
+
+	return false;
+}
+
 static int ovl_lookup_single(struct dentry *base, struct ovl_lookup_data *d,
 			     const char *name, unsigned int namelen,
 			     size_t prelen, const char *post,
@@ -245,6 +268,15 @@ static int ovl_lookup_single(struct dentry *base, struct ovl_lookup_data *d,
 		if (d->is_dir)
 			goto put_and_out;
 		goto out;
+	}
+	/*
+	 * Overlapping layers are not looked into for a mount from a user
+	 * namespace, see ovl_check_overlapping_layers().
+	 */
+	if (d->sb->s_user_ns != &init_user_ns &&
+	    ovl_is_layer_root(d->sb, this)) {
+		err = -ELOOP;
+		goto out_err;
 	}
 	d->is_dir = true;
 	if (!d->last && ovl_is_opaquedir(d->sb, this)) {

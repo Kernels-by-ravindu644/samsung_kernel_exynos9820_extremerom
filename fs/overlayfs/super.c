@@ -927,6 +927,48 @@ static const struct xattr_handler *ovl_user_xattr_handlers[] = {
 	NULL
 };
 
+/*
+ * Overlapping layers are not supported and give results nobody can predict.
+ * Mainline refuses them for everybody since 5.2, by a mechanism that does not
+ * exist in this tree.  Here they are refused for a mount from a user
+ * namespace, which is new and has no setup to break, and left alone for the
+ * mounts that real root has always been able to make.
+ *
+ * Mainline's rule as of 5.13: a lowerdir may not be, or be inside, the
+ * upperdir, the workdir or another lowerdir.  The upperdir and the workdir
+ * may be inside a lowerdir, "lowerdir=/,upperdir=/subdir" is in use, and
+ * ovl_lookup_single() stops when it gets to them.
+ *
+ * This is no more than a check at mount time.  A layer root that is moved
+ * afterwards is what the test in ovl_lookup_single() is for.
+ */
+static int ovl_check_overlapping_layers(struct path *stack,
+					unsigned int numlower,
+					struct path *upperpath,
+					struct path *workpath)
+{
+	unsigned int i, j;
+
+	for (i = 0; i < numlower; i++) {
+		struct dentry *lower = stack[i].dentry;
+
+		if (upperpath->dentry && is_subdir(lower, upperpath->dentry))
+			goto overlap;
+		if (workpath->dentry && is_subdir(lower, workpath->dentry))
+			goto overlap;
+		for (j = 0; j < numlower; j++) {
+			if (j != i && is_subdir(lower, stack[j].dentry))
+				goto overlap;
+		}
+	}
+
+	return 0;
+
+overlap:
+	pr_err("overlayfs: overlapping lowerdir path\n");
+	return -ELOOP;
+}
+
 static int ovl_fill_super(struct super_block *sb, void *data, int silent)
 {
 	struct path upperpath = { };
@@ -1072,6 +1114,13 @@ static int ovl_fill_super(struct super_block *sb, void *data, int silent)
 	if (sb->s_stack_depth > FILESYSTEM_MAX_STACK_DEPTH) {
 		pr_err("overlayfs: maximum fs stacking depth exceeded\n");
 		goto out_put_lowerpath;
+	}
+
+	if (sb->s_user_ns != &init_user_ns) {
+		err = ovl_check_overlapping_layers(stack, numlower,
+						   &upperpath, &workpath);
+		if (err)
+			goto out_put_lowerpath;
 	}
 
 	if (ufs->config.upperdir) {
